@@ -2011,7 +2011,204 @@ function buildFL10Texts(d, calc) {
   return { prevText, morteText, invText, tempText, dgText };
 }
 
-// ==================== MODO 1: NOVO ESTUDO (15 PÁGINAS) ====================
+
+// ==================== RESPONSABILIDADE POR FUNERAL DE TERCEIROS ====================
+function novaPessoaFuneral() {
+  return { nomeParentesco: "", idade: "", planoFuneral: "Não sei", obs: "" };
+}
+function getFuneralTerceiros(d) {
+  const f = d && d.reuniao1 && d.reuniao1.funeralTerceiros;
+  return {
+    resposta: f && (f.resposta === "Sim" || f.resposta === "Não") ? f.resposta : "",
+    pessoas: f && Array.isArray(f.pessoas) ? f.pessoas.filter(p => p && typeof p === "object") : [],
+    custoEstimado: f && f.custoEstimado != null ? f.custoEstimado : ""
+  };
+}
+function editFuneralTerceiros() {
+  const d = appState.client;
+  if (!d.reuniao1) d.reuniao1 = { concluida: false, slidesDuvidasUrl: DEFAULT_SLIDES_DUVIDAS_URL, apolicesAtuais: [] };
+  d.reuniao1.funeralTerceiros = getFuneralTerceiros(d);
+  return d.reuniao1.funeralTerceiros;
+}
+function commitFuneralTerceiros() {
+  persistLocal();
+  renderFormPanel();
+  updateKpiRail();
+}
+function setFuneralTerceirosResposta(v) {
+  const f = editFuneralTerceiros();
+  f.resposta = v;
+  if (v === "Sim" && f.pessoas.length === 0) f.pessoas.push(novaPessoaFuneral());
+  commitFuneralTerceiros();
+}
+function addFuneralTerceiros() {
+  editFuneralTerceiros().pessoas.push(novaPessoaFuneral());
+  commitFuneralTerceiros();
+}
+function removeFuneralTerceiros(i) {
+  editFuneralTerceiros().pessoas.splice(i, 1);
+  commitFuneralTerceiros();
+}
+function renderFuneralTerceirosForm(d) {
+  const f = getFuneralTerceiros(d);
+  const pessoa = (p, i) => {
+    const base = "reuniao1.funeralTerceiros.pessoas." + i + ".";
+    return '<div class="funeral-pessoa" style="border:1px solid #E2DFDA;border-radius:8px;padding:10px;margin-top:8px;">' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><strong style="font-size:12px;">Pessoa ' + (i + 1) + '</strong>' +
+      '<button type="button" class="btn btn-sm" onclick="removeFuneralTerceiros(' + i + ')" aria-label="Remover pessoa ' + (i + 1) + '">&times; Remover</button></div>' +
+      '<div style="display:grid;grid-template-columns:minmax(140px,1.5fr) 75px minmax(140px,1.1fr);gap:10px;">' +
+        fieldInput("Nome / Parentesco", base + "nomeParentesco", p.nomeParentesco, "text", 'placeholder="Ex.: Maria — mãe"') +
+        '<div class="field"><label>Idade</label><input type="number" min="0" max="130" step="1" value="' + esc(p.idade) + '" oninput="setPath(\'' + base + 'idade\', this.value === \'\' ? \'\' : Number(this.value))"/></div>' +
+        fieldSelect("Já possui plano/seguro funeral?", base + "planoFuneral", p.planoFuneral || "Não sei", ["Sim", "Não", "Não sei"]) +
+      '</div>' +
+      '<div style="margin-top:8px;">' + fieldInput("Observação (opcional)", base + "obs", p.obs, "text", 'placeholder="Ex.: despesas divididas com irmãos"') + '</div>' +
+    '</div>';
+  };
+  return '<section id="funeralTerceirosSection">' +
+    '<div class="group-title">Responsabilidade por Funeral de Terceiros</div>' +
+    '<div style="font-size:13px;font-weight:600;margin-bottom:10px;">Existe alguém no seu círculo (pais, avós, sogros, filhos, irmãos, outros) que, se vier a falecer, você seria o responsável por pagar e providenciar o funeral?</div>' +
+    '<div role="group" aria-label="Responsabilidade por funeral de terceiros" style="display:flex;gap:8px;">' +
+      ["Sim", "Não"].map(v => '<button type="button" class="btn' + (f.resposta === v ? ' btn-blue' : '') + '" aria-pressed="' + (f.resposta === v ? 'true' : 'false') + '" style="min-width:90px;justify-content:center;" onclick="setFuneralTerceirosResposta(\'' + v + '\')">' + v + '</button>').join("") +
+    '</div>' +
+    (f.resposta === "Sim" ?
+      f.pessoas.map(pessoa).join("") +
+      '<button type="button" class="btn btn-sm" style="margin:10px 0;" onclick="addFuneralTerceiros()">+ Adicionar Pessoa</button>' +
+      '<div style="max-width:420px;"><label class="field"><span style="font-size:12px;font-weight:600;">Custo total estimado dos funerais a cargo do cliente (R$) — opcional</span>' +
+      '<input style="width:100%;padding:8px 10px;border:1px solid #D5D1CA;border-radius:6px;" type="number" min="0" step="500" value="' + esc(f.custoEstimado) + '" oninput="setPath(\'reuniao1.funeralTerceiros.custoEstimado\', this.value === \'\' ? \'\' : Number(this.value))"/></label></div>'
+      : '') +
+  '</section>';
+}
+function funeralShort(s, max) {
+  const t = String(s == null ? "" : s);
+  return esc(t.length > max ? t.slice(0, max - 1) + "…" : t);
+}
+function funeralIdade(p) {
+  return p.idade !== "" && p.idade != null ? ", " + esc(p.idade) + " anos" : "";
+}
+function funeralCusto(f) {
+  return f.custoEstimado !== "" && f.custoEstimado != null ? '<div style="margin-top:4px;"><strong>Custo total estimado a cargo do cliente:</strong> ' + fmtBRL(f.custoEstimado, 2) + '</div>' : "";
+}
+function renderFuneralTerceirosSummary(d, limit = 0, report = false) {
+  const f = getFuneralTerceiros(d);
+  if (!f.resposta) return "";
+  let body = '<div' + (report ? ' class="funeral-terceiros-resumo"' : '') + ' style="margin-top:6px;padding:9px 11px;background:#FAF9F7;border:1px solid #E2DFDA;border-radius:7px;font-size:11.5px;line-height:1.4;color:#252321;text-align:left;overflow-wrap:anywhere;">' +
+    '<div style="font-weight:800;margin-bottom:3px;">Responsabilidade por Funeral de Terceiros: ' + esc(f.resposta) + '</div>';
+  if (f.resposta === "Sim") {
+    const list = limit > 0 ? f.pessoas.slice(0, limit) : f.pessoas;
+    body += '<table style="width:100%;border-collapse:collapse;font-size:inherit;">' +
+      '<thead><tr style="text-align:left;color:#525B66;"><th style="text-align:left;width:40%;">Pessoa / Parentesco</th><th style="text-align:left;width:28%;">Plano/seguro funeral</th><th style="text-align:left;">Observação</th></tr></thead><tbody>' +
+      list.map(p => '<tr><td style="padding:2px 6px 2px 0;vertical-align:top;">' + funeralShort(p.nomeParentesco || "Não informado", limit > 0 ? 55 : 10000) + funeralIdade(p) + '</td>' +
+        '<td style="padding:2px 6px 2px 0;vertical-align:top;">' + esc(p.planoFuneral || "Não sei") + '</td>' +
+        '<td style="padding:2px 0;vertical-align:top;">' + funeralShort(p.obs || "—", limit > 0 ? 70 : 10000) + '</td></tr>').join("") +
+      '</tbody></table>';
+    if (!f.pessoas.length) body += '<div>Nenhuma pessoa cadastrada.</div>';
+    if (list.length < f.pessoas.length) body += '<div>+ ' + (f.pessoas.length - list.length) + ' pessoa(s) registrada(s) na ficha do cliente.</div>';
+    body += funeralCusto(f);
+  } else {
+    body += '<div>O cliente informou que não seria responsável pelo funeral de outras pessoas.</div>';
+  }
+  return body + '</div>';
+}
+function renderFuneralTerceirosNote(d) {
+  const html = renderFuneralTerceirosSummary(d);
+  return html ? '<div style="margin-top:12px;">' + html + '<div class="hint" style="margin-top:3px;">Informação da 1ª Reunião (etapa 4). Valor informativo, não somado automaticamente aos cálculos.</div></div>' : "";
+}
+function renderFuneralTerceirosRail(d) {
+  const f = getFuneralTerceiros(d);
+  if (!f.resposta) return "";
+  return '<span class="ref-row-sub" style="margin-top:6px;padding-top:6px;border-top:1px solid #EAE7E1;overflow-wrap:anywhere;">' +
+    '<strong>Funeral de terceiros (1ª Reunião): ' + esc(f.resposta) + '</strong>' +
+    (f.resposta === "Sim" ? f.pessoas.map(p => '<br/>' + esc(p.nomeParentesco || "Não informado") + funeralIdade(p) + ' — plano/seguro: ' + esc(p.planoFuneral || "Não sei")).join("") + funeralCusto(f) : '') +
+  '</span>';
+}
+
+// ==================== COMPARATIVOS POR COBERTURA ====================
+function renderComparativoCobertura(o) {
+  const sem = Number(o.sem) || 0;
+  const com = Number(o.com) || 0;
+  const max = Math.max(sem, com, 0);
+  const diff = sem - com;
+  const pct = sem > 0 ? diff / sem : 0;
+  const card = (titulo, sub, valor, cls, cor, detalhe) =>
+    '<div class="r-card ' + cls + '" style="padding:' + (o.compact ? '12px 18px' : '20px 22px') + ';display:flex;flex-direction:column;gap:' + (o.compact ? '7px' : '14px') + ';">' +
+      '<div><div style="font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:0.05em;color:' + cor + ';">' + titulo + '</div>' +
+      '<div style="font-size:12.5px;color:#525B66;margin-top:4px;">' + sub + '</div></div>' +
+      '<div style="font-family:Georgia,\'Times New Roman\',serif;font-size:38px;line-height:1.15;color:' + cor + ';overflow-wrap:anywhere;">' + fmtBRL(valor, 2) + '</div>' +
+      '<div style="height:' + (o.compact ? '14px' : '25px') + ';background:rgba(255,255,255,0.8);border-radius:5px;overflow:hidden;"><div style="height:100%;width:' + (max > 0 ? Math.max(0, valor / max * 100).toFixed(2) : 0) + '%;background:' + cor + ';border-radius:5px;"></div></div>' +
+      '<div style="font-size:12.5px;line-height:1.5;color:#3B3835;">' + detalhe + '</div>' +
+    '</div>';
+  const body =
+    '<div style="font-size:14px;line-height:1.5;color:#252321;">' + o.intro + '</div>' +
+    '<div class="r-grid-2" style="gap:18px;margin-top:6px;">' +
+      card("Sem juros", "Soma simples dos valores, sem rendimento", sem, "soft-slate", "#525B66", o.detSem) +
+      card("Com a ajuda dos juros", "Considerando juro real de " + fmtPct(o.rate, o.rate * 100 % 1 === 0 ? 0 : 2) + " ao ano", com, "soft-blue", "#1D5FA7", o.detCom) +
+    '</div>' +
+    '<div class="r-card" style="flex:1;display:flex;flex-direction:column;justify-content:center;min-height:0;padding:12px 16px;">' + o.extra + '</div>' +
+    '<div class="r-card soft-green" style="display:flex;align-items:center;justify-content:space-between;gap:16px;padding:15px 22px;margin-bottom:4px;">' +
+      '<div><div style="font-size:15px;font-weight:800;color:#1E8E5A;">' + (diff < 0 ? "Aumento com a aplicação dos juros" : "Redução com a ajuda dos juros") + '</div>' +
+      '<div style="font-size:12px;color:#3B3835;margin-top:3px;">Diferença entre o capital sem juros e o capital com juros</div></div>' +
+      '<div style="text-align:right;color:#1E8E5A;font-size:29px;font-weight:800;white-space:nowrap;">' + fmtBRL(Math.abs(diff), 2) +
+      (sem > 0 ? ' <span style="font-size:18px;">(' + fmtPct(Math.abs(pct), 1) + ')</span>' : '') + '</div>' +
+    '</div>';
+  return '<section class="report-page">' +
+    svgArcTop() +
+    '<div class="page-header"><div><div class="page-kicker">Comparativo por Cobertura — Sem Juros × Com Juros</div>' +
+    '<h1 class="page-title">' + esc(o.title) + '</h1></div></div>' +
+    '<div class="comparativo-cobertura" style="flex:1;display:flex;flex-direction:column;gap:12px;min-height:0;">' + body + '</div>' +
+    '<div class="ws-page-num">' + esc(o.label) + ' • Página 0 de 0</div>' +
+    imgLogoFooter() +
+  '</section>';
+}
+function comparativoTabela(rows, sem, com, finalLabel = "Total") {
+  return '<table class="r-table" style="font-size:12px;"><thead><tr><th>Composição</th><th class="num" style="width:22%;">Sem juros</th><th class="num" style="width:22%;">Com a ajuda dos juros</th></tr></thead><tbody>' +
+    rows.map(r => '<tr><td>' + r[0] + '</td><td class="num">' + fmtBRL(r[1], 2) + '</td><td class="num">' + fmtBRL(r[2], 2) + '</td></tr>').join("") +
+    '<tr style="background:#EEF1F4;"><td class="bold">' + finalLabel + '</td><td class="num bold">' + fmtBRL(sem, 2) + '</td><td class="num bold">' + fmtBRL(com, 2) + '</td></tr>' +
+    '</tbody></table>';
+}
+function renderComparativoMorte(d, c) {
+  const rows = c.morteRendas.map(m => ['<strong>' + funeralShort(m.nome, 40) + '</strong> — ' + fmtBRL(m.renda, 2) + '/mês por ' + esc(m.anos) + ' anos', m.semJuros, m.comJuros]);
+  rows.push(["Custo com Funeral (igual nos dois cenários)", c.funeralEstimado, c.funeralEstimado]);
+  rows.push(["Custo com Sucessão (igual nos dois cenários)", c.custoSucessao, c.custoSucessao]);
+  return renderComparativoCobertura({
+    title: "Morte — Capital Necessário", label: "FL06B", compact: c.morteRendas.length > 3,
+    intro: "Capital para proteger a família de <strong>" + esc(firstName(d.titular.nome) || "Cliente") + "</strong>, incluindo as rendas dos beneficiários, o funeral e os custos de sucessão.",
+    sem: c.morteTotalSemJuros, com: c.morteTotalComJuros, rate: c.juroSeg,
+    detSem: "Soma das rendas anuais por beneficiário, mais funeral e sucessão.",
+    detCom: "Capital com juros reais para as mesmas rendas, mais funeral e sucessão.",
+    extra: (c.morteRendas.length > 3 ? '<style>.comparativo-morte-compacto .r-table td,.comparativo-morte-compacto .r-table th{padding-top:2px;padding-bottom:2px;line-height:1.2;}</style>' : '') +
+      '<div class="' + (c.morteRendas.length > 3 ? 'comparativo-morte-compacto' : '') + '">' + comparativoTabela(rows, c.morteTotalSemJuros, c.morteTotalComJuros) + '</div>'
+  });
+}
+function renderComparativoInvalidez(d, c) {
+  return renderComparativoCobertura({
+    title: "Invalidez Permanente — Capital Necessário", label: "FL06C",
+    intro: c.invPermRenda > 0
+      ? "Renda de <strong>" + fmtBRL(c.invPermRenda, 2) + "/mês</strong> para <strong>" + esc(firstName(d.titular.nome) || "Cliente") + "</strong>, dos " + c.idadeTitular + " aos " + c.idadeAposent + " anos (" + c.anosAcum + " anos)."
+      : "Não foi informada renda para invalidez permanente neste estudo.",
+    sem: c.invPermSemJuros, com: c.invPermComJuros, rate: c.juroSeg,
+    detSem: fmtBRL(c.invPermRenda, 2) + " × 12 meses × " + c.anosAcum + " anos.",
+    detCom: "Capital com juros reais para a mesma renda por " + c.anosAcum + " anos.",
+    extra: comparativoTabela([["Reposição de renda durante " + c.anosAcum + " anos", c.invPermSemJuros, c.invPermComJuros]], c.invPermSemJuros, c.invPermComJuros)
+  });
+}
+function renderComparativoAposentadoria(d, c) {
+  const extra = '<table class="r-table" style="font-size:12px;"><thead><tr><th>Planejamento da aposentadoria</th><th class="num" style="width:22%;">Sem juros</th><th class="num" style="width:22%;">Com a ajuda dos juros</th></tr></thead><tbody>' +
+    '<tr><td>Capital necessário no início da aposentadoria</td><td class="num">' + fmtBRL(c.aposentSemJuros, 2) + '</td><td class="num">' + fmtBRL(c.montanteComJuros, 2) + '</td></tr>' +
+    '<tr><td>Valor já acumulado</td><td class="num">' + fmtBRL(c.saldoAtualAposent, 2) + '</td><td class="num">' + fmtBRL(c.saldoAtualAposent, 2) + '</td></tr>' +
+    '<tr style="background:#EEF1F4;"><td class="bold">Aporte mensal durante ' + c.anosAcum + ' anos de acumulação</td><td class="num bold">' + fmtBRL(c.esforcoMensalSemJuros, 2) + '</td><td class="num bold">' + fmtBRL(c.esforcoMensalComJuros, 2) + '</td></tr>' +
+    '</tbody></table>' +
+    '<div style="font-size:11.5px;color:#525B66;margin-top:8px;">Juro real de acumulação: ' + fmtPct(c.juroPrev, 2) + ' ao ano. Juro real durante a aposentadoria: ' + fmtPct(c.juroSeg, 2) + ' ao ano.</div>';
+  return renderComparativoCobertura({
+    title: "Aposentadoria — Capital Necessário", label: "FL08A",
+    intro: "Complemento de renda de <strong>" + fmtBRL(c.complementoAposent, 2) + "/mês</strong> para <strong>" + esc(firstName(d.titular.nome) || "Cliente") + "</strong>, dos " + c.idadeAposent + " aos " + c.idadeSobrev + " anos (" + c.anosBenef + " anos).",
+    sem: c.aposentSemJuros, com: c.montanteComJuros, rate: c.juroSeg,
+    detSem: fmtBRL(c.complementoAposent, 2) + " × 12 meses × " + c.anosBenef + " anos.",
+    detCom: "Capital com juros reais para o mesmo complemento por " + c.anosBenef + " anos.",
+    extra: extra
+  });
+}
+
+// ==================== MODO 1: NOVO ESTUDO (18 PÁGINAS) ====================
 function renderNewStudyReport(d, calc) {
   const fn = firstName(d.titular.nome) || "Cliente";
   const clientDisplay = d.conjuge.nome ? (fn + " e " + firstName(d.conjuge.nome)) : (d.titular.nome || "Cliente");
@@ -2172,7 +2369,7 @@ function renderNewStudyReport(d, calc) {
   pages.push(pageShell("Gestão Financeira", "Balanço Mensal e Patrimonial", "FL04 • Página 5 de 15", fl04Body));
 
   // FL05 — NECESSIDADES VITALÍCIAS (SUCESSÃO + FUNERAL — bug de zeros corrigido!)
-  const fl05Body =
+  let fl05Body =
     '<div style="font-size:15px;font-weight:700;color:#252321;">Necessidades Vitalícias</div>' +
     '<div style="display:grid;grid-template-columns:1.55fr 0.85fr;gap:14px;align-items:center;">' +
       '<div class="r-card soft-blue">' +
@@ -2199,6 +2396,16 @@ function renderNewStudyReport(d, calc) {
         '<div style="padding:8px 12px;background:#FFFFFF;border-radius:7px;border:1px solid #E2DFDA;display:flex;justify-content:space-between;"><span>Aluguel ou aquisição de jazigo</span><strong style="color:#C94A38;">De R$ 1.000,00 a R$ 15.000,00</strong></div>' +
       '</div>' +
     '</div>';
+
+  const fl05Terceiros = getFuneralTerceiros(d).resposta === "Sim"
+    ? '<div class="r-card" style="padding:10px 14px;font-size:12px;line-height:1.5;overflow-wrap:anywhere;"><strong>Responsabilidade por Funeral de Terceiros</strong>' +
+      '<div style="color:#525B66;font-size:11px;margin:2px 0 4px;">Informação levantada na 1ª Reunião. Não incluída nos custos estimados com funeral do titular acima.</div>' +
+      getFuneralTerceiros(d).pessoas.slice(0, 6).map(p => '<div><strong>' + funeralShort(p.nomeParentesco || "Não informado", 55) + '</strong>' + funeralIdade(p) +
+        ' — Plano/seguro funeral: ' + esc(p.planoFuneral || "Não sei") + (p.obs ? ' — ' + funeralShort(p.obs, 70) : '') + '</div>').join("") +
+      (getFuneralTerceiros(d).pessoas.length > 6 ? '<div>+ ' + (getFuneralTerceiros(d).pessoas.length - 6) + ' pessoa(s) registrada(s) na ficha do cliente.</div>' : '') +
+      funeralCusto(getFuneralTerceiros(d)) + '</div>'
+    : '';
+  fl05Body += fl05Terceiros;
   pages.push(pageShell("Preservação do Fluxo de Caixa", "Sucessão Patrimonial & Funeral", "FL05 • Página 6 de 15", fl05Body));
 
   // FL05A — CAPITAL NECESSÁRIO POR EVENTO (Sem zeros no nome de cônjuge/dependente!)
@@ -2260,6 +2467,8 @@ function renderNewStudyReport(d, calc) {
     '</div>' +
     '<div class="r-card" style="flex:1;">' + svgInsuranceComparison(calc) + '</div>';
   pages.push(pageShell("Preservação do Fluxo de Caixa", "Otimização do Capital Segurado com Juro Real", "FL06A • Página 9 de 15", fl06aBody));
+  pages.push(renderComparativoMorte(d, calc));
+  pages.push(renderComparativoInvalidez(d, calc));
 
   // FL07 — JURO REAL (SÉRIE OFICIAL ATUALIZADA 2016–2025)
   const fl07Body =
@@ -2309,6 +2518,7 @@ function renderNewStudyReport(d, calc) {
     '</div>' +
     '<div class="r-card" style="flex:1;">' + svgRetirementCurve(calc) + '</div>';
   pages.push(pageShell("Juro Real", "Simulação de Acumulação para Aposentadoria", "FL08 • Página 11 de 15", fl08Body));
+  pages.push(renderComparativoAposentadoria(d, calc));
 
   // FL09 — PROJEÇÕES DE JURO REAL
   const p = calc.fl09Proj; // [-1, 0, 1, 2, 3, 4, 5, 6]
@@ -2427,7 +2637,10 @@ function renderNewStudyReport(d, calc) {
     '</div>';
   pages.push(pageShell("Síntese & Próximos Passos", "Fechamento do Estudo Financeiro", "Resumo Executivo • Página 15 de 15", fl12Body));
 
-  return pages.join("");
+  return pages.map((page, i) => page.replace(
+    /(<div class="ws-page-num">[^<]*?Página )\d+ de (?:15|0)(<\/div>)/,
+    (m, before, after) => before + (i + 1) + " de " + pages.length + after
+  )).join("");
 }
 
 // ==================== MODO 2: RETORNO / ACOMPANHAMENTO (6 PÁGINAS) ====================
@@ -2603,6 +2816,18 @@ function renderFollowupReport(d, currCalc) {
 
 
 // ==================== MODO 0: RESUMO DA 1ª REUNIÃO (2 PÁGINAS A4) ====================
+// Cabeçalho e rodapé do resumo da 1ª Reunião
+function pageHeader(title, kicker) {
+  return svgArcTop() +
+    '<div class="page-header"><div>' +
+      '<div class="page-kicker">' + esc(kicker) + '</div>' +
+      '<h1 class="page-title">' + esc(title) + '</h1>' +
+    '</div></div>';
+}
+function pageFooter(label) {
+  return '<div class="ws-page-num">' + esc(label) + '</div>' + imgLogoFooter();
+}
+
 function renderColetaResumoReport(d, calc) {
   const r1 = d.reuniao1 || {};
   const deps = (d.dependentes || []).filter(x => x.nome);
@@ -2663,6 +2888,7 @@ function renderColetaResumoReport(d, calc) {
         '</div>' +
         '<div style="font-size:12px;font-weight:800;color:#252321;letter-spacing:0.04em;text-transform:uppercase;border-bottom:1px solid #E2DFDA;padding-bottom:5px;margin-top:6px;">Observações da 1ª Reunião</div>' +
         '<div style="font-size:11.5px;color:#3B3835;white-space:pre-wrap;min-height:60px;">' + esc(r1.observacoes || "Sem observações adicionais registradas.") + '</div>' +
+        renderFuneralTerceirosSummary(d, 6, true) +
       '</div>' +
       '<div class="r-card">' +
         '<div style="font-size:12px;font-weight:800;color:#252321;letter-spacing:0.04em;text-transform:uppercase;border-bottom:1px solid #E2DFDA;padding-bottom:5px;margin-bottom:6px;">Principais Prioridades (Notas 4 e 5)</div>' +
@@ -3175,6 +3401,8 @@ function renderFormPanel() {
       '</tbody></table>' +
       '<button class="btn btn-sm" style="margin-top:8px;" onclick="addCustomCoverage()">+ Incluir Nova Cobertura</button>' +
 
+      renderFuneralTerceirosForm(d) +
+
       '<div class="group-title">Saúde / Underwriting Rápido</div>' +
       '<div class="grid-3">' +
         fieldSelect("Fumante?", "saude.fumante", d.saude.fumante, ["NÃO","SIM"]) +
@@ -3244,6 +3472,7 @@ function renderFormPanel() {
         fieldInput("Custo Estimado com Funeral (R$)", "config.funeralEstimado", d.config.funeralEstimado, "number", 'step="500"') +
         fieldInput("Data do Estudo / Abordagem", "dataAbordagem", d.dataAbordagem, "date") +
       '</div>' +
+      renderFuneralTerceirosNote(d) +
       '<div class="grid-2" style="margin-top:12px;">' +
         fieldInput("Quem Indicou?", "quemIndicou", d.quemIndicou) +
       '</div>';
@@ -3547,6 +3776,7 @@ function renderIndicadosRail(c6) {
       '<span class="ref-row-lbl">' + esc(lbl) + '</span>' +
       '<span class="ref-row-val" style="color:' + item.color + ';">' + esc(item.getValue(c6)) + '</span>' +
       '<span class="ref-row-sub">' + esc(item.getSub(c6)) + '</span>' +
+      (item.key === "funeral" ? renderFuneralTerceirosRail(appState.client) : "") +
     '</div>';
   }).join("");
   const customRows = custom.map((cc, i) =>
