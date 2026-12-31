@@ -2205,22 +2205,39 @@ function svgComparativoCurvas(cfg) {
     svg += '<text x="' + X(x).toFixed(1) + '" y="' + (H-B+18) + '" text-anchor="middle" font-size="11" fill="#6C6965">' + Number(x).toLocaleString("pt-BR", {maximumFractionDigits:1}) + '</text>';
   });
   svg += '<text x="' + ((L+W-R)/2) + '" y="' + (H-3) + '" text-anchor="middle" font-size="11" fill="#6C6965">' + esc(cfg.xLabel) + '</text>';
-  svg += '<polygon points="' + area + '" fill="#1D5FA7" opacity="0.09"/>';
+  if (cfg.composicao) {
+    const areaDe = key => pts.map(p => X(p.x).toFixed(1) + "," + Y(p[key]).toFixed(1)).join(" ") +
+      " " + X(x1).toFixed(1) + "," + Y(0).toFixed(1) + " " + X(x0).toFixed(1) + "," + Y(0).toFixed(1);
+    svg += '<polygon class="area-rentabilidade" points="' + areaDe("com") + '" fill="#1E8E5A"/>';
+    svg += '<polygon class="area-contribuicao" points="' + areaDe("contrib") + '" fill="#1D5FA7"/>';
+  } else {
+    svg += '<polygon points="' + area + '" fill="#1D5FA7" opacity="0.09"/>';
+  }
   if (cfg.marker != null) {
     svg += '<line x1="' + X(cfg.marker).toFixed(1) + '" y1="' + T + '" x2="' + X(cfg.marker).toFixed(1) + '" y2="' + (H-B) + '" stroke="#1E8E5A" stroke-dasharray="4 4"/>' +
       '<text x="' + (X(cfg.marker)+(X(cfg.marker)>W-150?-6:6)).toFixed(1) + '" y="' + (T+10) + '" text-anchor="' + (X(cfg.marker)>W-150?'end':'start') + '" font-size="11" font-weight="600" fill="#1E8E5A">Aposentadoria</text>';
   }
+  if (cfg.composicao) {
+    svg += '<polyline class="curva-sem" fill="none" stroke="#3B3835" stroke-width="2" stroke-dasharray="3 4" stroke-linecap="round" points="' + line("sem") + '"/>';
+  } else {
   svg += '<polyline class="curva-sem" fill="none" stroke="#525B66" stroke-width="2.5" stroke-dasharray="7 4" points="' + line("sem") + '"/>';
   svg += '<polyline class="curva-com" fill="none" stroke="#1D5FA7" stroke-width="3" points="' + line("com") + '"/>';
   for (const [key,color] of [["sem","#525B66"],["com","#1D5FA7"]]) {
     svg += '<circle cx="' + X(pts[0].x).toFixed(1) + '" cy="' + Y(pts[0][key]).toFixed(1) + '" r="3.5" fill="' + color + '"/>';
   }
+  }
   svg += '</svg>';
   return '<div class="r-card" style="flex:1;display:flex;flex-direction:column;min-width:0;min-height:0;padding:8px 12px;">' +
     '<div style="display:flex;align-items:center;gap:24px;flex-wrap:wrap;font-size:11.5px;color:#3B3835;">' +
       '<div style="font-size:13px;font-weight:700;color:#252321;margin-right:auto;">' + esc(cfg.title) + '</div>' +
+      (cfg.composicao ?
+        '<span><span style="display:inline-block;width:12px;height:12px;border-radius:2px;background:#1D5FA7;vertical-align:middle;margin-right:6px;"></span>' + esc(cfg.contribLabel || "Contribuição") + '</span>' +
+        '<span><span style="display:inline-block;width:12px;height:12px;border-radius:2px;background:#1E8E5A;vertical-align:middle;margin-right:6px;"></span>Rentabilidade</span>' +
+        '<span><span style="display:inline-block;width:22px;border-top:2px dotted #3B3835;vertical-align:middle;margin-right:6px;"></span>Esforço sem juros</span>'
+      :
       '<span><span style="display:inline-block;width:22px;border-top:2.5px dashed #525B66;vertical-align:middle;margin-right:6px;"></span>' + esc(cfg.semLabel || "Sem juros") + '</span>' +
-      '<span><span style="display:inline-block;width:22px;border-top:3px solid #1D5FA7;vertical-align:middle;margin-right:6px;"></span>' + esc(cfg.comLabel || "Com a ajuda dos juros") + '</span>' +
+      '<span><span style="display:inline-block;width:22px;border-top:3px solid #1D5FA7;vertical-align:middle;margin-right:6px;"></span>' + esc(cfg.comLabel || "Com a ajuda dos juros") + '</span>'
+      ) +
     '</div>' +
     '<div class="comparativo-plot" data-chart-id="' + chartId + '" style="position:relative;flex:1;min-height:120px;">' + svg + '</div>' +
     '<div style="font-size:10.5px;line-height:1.35;color:#525B66;margin-top:3px;">' + cfg.note + '</div>' +
@@ -2287,8 +2304,9 @@ function renderComparativoCobertura(o) {
   const sem = Number(o.sem) || 0;
   const com = Number(o.com) || 0;
   const max = Math.max(sem, com, 0);
-  const diff = sem - com;
-  const pct = sem > 0 ? diff / sem : 0;
+  const diff = o.banner ? o.banner.total - o.banner.esforco : sem - com;
+  const baseBanner = o.banner ? o.banner.total : sem;
+  const pct = baseBanner > 0 ? diff / baseBanner : 0;
   const card = (titulo, sub, valor, cls, cor, detalhe) =>
     '<div class="r-card ' + cls + '" style="padding:10px 16px;display:flex;flex-direction:column;gap:5px;">' +
       '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;">' +
@@ -2317,9 +2335,11 @@ function renderComparativoCobertura(o) {
     '</div>' +
     '<div class="r-card soft-green" style="flex-shrink:0;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:9px 18px;margin-bottom:4px;">' +
       '<div><div style="font-size:14px;font-weight:800;color:#1E8E5A;">' + (diff < 0 ? "Aumento com a aplicação dos juros" : "Redução com a ajuda dos juros") + '</div>' +
-      '<div style="font-size:11px;color:#3B3835;margin-top:2px;">Diferença entre o capital sem juros e o capital com juros</div></div>' +
+      (o.banner
+          ? '<div style="font-size:12px;line-height:1.4;color:#3B3835;margin-top:3px;">' + o.banner.texto + '</div>'
+          : '<div style="font-size:11px;color:#3B3835;margin-top:2px;">Diferença entre o capital sem juros e o capital com juros</div>') + '</div>' +
       '<div style="text-align:right;color:#1E8E5A;font-size:25px;font-weight:800;white-space:nowrap;">' + fmtBRL(Math.abs(diff), 2) +
-      (sem > 0 ? ' <span style="font-size:17px;">(' + fmtPct(Math.abs(pct), 1) + ')</span>' : '') + '</div>' +
+      (baseBanner > 0 ? ' <span style="font-size:17px;">(' + fmtPct(Math.abs(pct), 1) + ')</span>' : '') + '</div>' +
     '</div>';
   return '<section class="report-page">' +
     svgArcTop() +
@@ -2381,7 +2401,29 @@ function renderComparativoInvalidez(d, c) {
     extra: comparativoTabela([["Reposição de renda durante " + c.anosAcum + " anos", c.invPermSemJuros, c.invPermComJuros]], c.invPermSemJuros, c.invPermComJuros)
   });
 }
+function comparativoAposentComposicao(c) {
+  const base = comparativoAposentPontos(c);
+  const totalContribuido = Math.max(0, c.saldoAtualAposent + c.esforcoAnualComJuros * c.anosAcum);
+  return base.map(p => {
+    const contrib = p.x <= c.idadeAposent
+      ? Math.max(0, c.saldoAtualAposent + c.esforcoAnualComJuros * (p.x - c.idadeTitular))
+      : totalContribuido * (c.idadeSobrev - p.x) / Math.max(1, c.anosBenef);
+    return { x: p.x, sem: p.sem, com: p.com, contrib: contrib };
+  });
+}
+
 function renderComparativoAposentadoria(d, c) {
+  const pontoAposent = comparativoAposentComposicao(c).find(p => p.x === c.idadeAposent);
+  const totalSemJuros = c.aposentSemJuros;
+  const totalContribuicao = pontoAposent ? pontoAposent.contrib : 0;
+  const coberturaRendimentos = totalSemJuros - totalContribuicao;
+  const pctRendimentos = totalSemJuros > 0 ? coberturaRendimentos / totalSemJuros : 0;
+  const textoBanner = coberturaRendimentos >= 0
+    ? 'Sem juros você precisaria juntar <strong>' + fmtBRL(totalSemJuros, 2) + '</strong> sozinho; com a ajuda dos juros, seu esforço' +
+      (c.saldoAtualAposent > 0 ? ' (incluindo o saldo inicial)' : '') + ' é <strong>' + fmtBRL(totalContribuicao, 2) + '</strong>. ' +
+      'Os rendimentos cobrem <strong>' + fmtBRL(coberturaRendimentos, 2) + ' (' + fmtPct(pctRendimentos, 1) + ')</strong>.'
+    : 'Total sem juros de <strong>' + fmtBRL(totalSemJuros, 2) + '</strong>. Seu esforço com a ajuda dos juros' +
+      (c.saldoAtualAposent > 0 ? ', incluindo o saldo inicial,' : '') + ' é <strong>' + fmtBRL(totalContribuicao, 2) + '</strong>.';
   const extra = '<table class="r-table" style="font-size:12px;"><thead><tr><th>Planejamento da aposentadoria</th><th class="num" style="width:22%;">Sem juros</th><th class="num" style="width:22%;">Com a ajuda dos juros</th></tr></thead><tbody>' +
     '<tr><td>Capital necessário no início da aposentadoria</td><td class="num">' + fmtBRL(c.aposentSemJuros, 2) + '</td><td class="num">' + fmtBRL(c.montanteComJuros, 2) + '</td></tr>' +
     '<tr><td>Valor já acumulado</td><td class="num">' + fmtBRL(c.saldoAtualAposent, 2) + '</td><td class="num">' + fmtBRL(c.saldoAtualAposent, 2) + '</td></tr>' +
@@ -2390,16 +2432,21 @@ function renderComparativoAposentadoria(d, c) {
     '<div style="font-size:10.5px;line-height:1.35;color:#525B66;margin-top:4px;">Juro real de acumulação: ' + fmtPct(c.juroPrev, 2) + ' ao ano. Juro real durante a aposentadoria: ' + fmtPct(c.juroSeg, 2) + ' ao ano.</div>';
   return renderComparativoCobertura({
     title: "Aposentadoria — Capital Necessário", label: "FL08A",
+    banner: { total: totalSemJuros, esforco: totalContribuicao, texto: textoBanner },
     intro: "Complemento de renda de <strong>" + fmtBRL(c.complementoAposent, 2) + "/mês</strong> para <strong>" + esc(firstName(d.titular.nome) || "Cliente") + "</strong>, dos " + c.idadeAposent + " aos " + c.idadeSobrev + " anos (" + c.anosBenef + " anos).",
     sem: c.aposentSemJuros, com: c.montanteComJuros, rate: c.juroSeg,
     detSem: fmtBRL(c.complementoAposent, 2) + " × 12 meses × " + c.anosBenef + " anos.",
     detCom: "Capital investido para pagar o complemento por " + c.anosBenef + " anos.",
     chart: svgComparativoCurvas({
-      title: "Evolução do saldo: acumulação e aposentadoria",
+      title: "Composição do saldo: contribuição e rentabilidade",
       xLabel: "Idade do titular (anos)",
-      pts: comparativoAposentPontos(c),
+      pts: comparativoAposentComposicao(c),
       marker: c.idadeAposent,
-      note: "Até a aposentadoria: saldo acumulado com o aporte mensal de cada cenário (sem juros: " + fmtBRL(c.esforcoMensalSemJuros, 2) + "/mês; com juros: " + fmtBRL(c.esforcoMensalComJuros, 2) + "/mês). Depois: saldo restante com o pagamento do mesmo complemento de renda."
+      composicao: true,
+      contribLabel: c.saldoAtualAposent > 0 ? "Contribuição (inclui saldo inicial)" : "Contribuição",
+      note: "Até a aposentadoria: " + fmtBRL(c.esforcoMensalComJuros, 2) + "/mês" +
+        (c.saldoAtualAposent > 0 ? " mais o saldo inicial de " + fmtBRL(c.saldoAtualAposent, 2) : "") +
+        " e a rentabilidade acumulada. Depois: uso do saldo até o fim do período, com a parte de contribuição reduzida proporcionalmente. A linha pontilhada mostra o cenário sem juros."
     }),
     extra: extra
   });
