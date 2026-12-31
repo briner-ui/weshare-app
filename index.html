@@ -224,6 +224,9 @@ body {
 .sec-btn.active { background: var(--ws-charcoal); color: #FFFFFF; font-weight: 600; }
 
 /* FORM CARDS */
+@media (max-width: 700px) {
+  .funeral-pessoa-grid { grid-template-columns: 1fr 1fr !important; }
+}
 .form-panel {
   background: var(--ws-surface);
   border: 1px solid var(--ws-border);
@@ -1030,6 +1033,10 @@ function migrateClientData(d) {
     d.reuniao1.slidesDuvidasUrl = DEFAULT_SLIDES_DUVIDAS_URL;
   }
   if (!Array.isArray(d.customCoverages)) d.customCoverages = [];
+  migrateFuneralTerceiros(d);
+  if (d.acompanhamento && d.acompanhamento.estudoAnterior) {
+    migrateFuneralTerceiros(d.acompanhamento.estudoAnterior);
+  }
   return d;
 }
 
@@ -2014,13 +2021,31 @@ function buildFL10Texts(d, calc) {
 
 // ==================== RESPONSABILIDADE POR FUNERAL DE TERCEIROS ====================
 function novaPessoaFuneral() {
-  return { nomeParentesco: "", idade: "", planoFuneral: "Não sei", obs: "" };
+  return { nome: "", parentesco: "", idade: "", planoFuneral: "Não sei", obs: "" };
+}
+function migrateFuneralTerceiros(d) {
+  const f = d && d.reuniao1 && d.reuniao1.funeralTerceiros;
+  if (!f || !Array.isArray(f.pessoas)) return;
+  f.pessoas = f.pessoas.filter(p => p && typeof p === "object");
+  f.pessoas.forEach(p => {
+    if (!Object.prototype.hasOwnProperty.call(p, "nome") || p.nome == null) {
+      p.nome = p.nomeParentesco == null ? "" : String(p.nomeParentesco);
+    }
+    if (p.parentesco == null) p.parentesco = "";
+    delete p.nomeParentesco;
+  });
 }
 function getFuneralTerceiros(d) {
   const f = d && d.reuniao1 && d.reuniao1.funeralTerceiros;
   return {
     resposta: f && (f.resposta === "Sim" || f.resposta === "Não") ? f.resposta : "",
-    pessoas: f && Array.isArray(f.pessoas) ? f.pessoas.filter(p => p && typeof p === "object") : [],
+    pessoas: (f && Array.isArray(f.pessoas) ? f.pessoas.filter(p => p && typeof p === "object") : []).map(p => {
+      const c = { ...p };
+      if (c.nome == null) c.nome = c.nomeParentesco == null ? "" : String(c.nomeParentesco);
+      if (c.parentesco == null) c.parentesco = "";
+      delete c.nomeParentesco;
+      return c;
+    }),
     custoEstimado: f && f.custoEstimado != null ? f.custoEstimado : ""
   };
 }
@@ -2049,22 +2074,32 @@ function removeFuneralTerceiros(i) {
   editFuneralTerceiros().pessoas.splice(i, 1);
   commitFuneralTerceiros();
 }
+function funeralObs(p) {
+  if (!p || p.obs == null) return "";
+  return String(p.obs).trim() ? String(p.obs) : "";
+}
 function renderFuneralTerceirosForm(d) {
+  migrateFuneralTerceiros(d);
   const f = getFuneralTerceiros(d);
   const pessoa = (p, i) => {
     const base = "reuniao1.funeralTerceiros.pessoas." + i + ".";
     return '<div class="funeral-pessoa" style="border:1px solid #E2DFDA;border-radius:8px;padding:10px;margin-top:8px;">' +
       '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><strong style="font-size:12px;">Pessoa ' + (i + 1) + '</strong>' +
       '<button type="button" class="btn btn-sm" onclick="removeFuneralTerceiros(' + i + ')" aria-label="Remover pessoa ' + (i + 1) + '">&times; Remover</button></div>' +
-      '<div style="display:grid;grid-template-columns:minmax(140px,1.5fr) 75px minmax(140px,1.1fr);gap:10px;">' +
-        fieldInput("Nome / Parentesco", base + "nomeParentesco", p.nomeParentesco, "text", 'placeholder="Ex.: Maria — mãe"') +
+      '<div class="funeral-pessoa-grid" style="display:grid;grid-template-columns:minmax(110px,1.4fr) minmax(100px,1fr) 65px minmax(130px,1.2fr);gap:10px;">' +
+        fieldInput("Nome", base + "nome", p.nome, "text", 'placeholder="Ex.: Maria"') +
+        fieldInput("Parentesco", base + "parentesco", p.parentesco, "text", 'placeholder="Ex.: Mãe" list="funeralParentescoOpcoes"') +
         '<div class="field"><label>Idade</label><input type="number" min="0" max="130" step="1" value="' + esc(p.idade) + '" oninput="setPath(\'' + base + 'idade\', this.value === \'\' ? \'\' : Number(this.value))"/></div>' +
         fieldSelect("Já possui plano/seguro funeral?", base + "planoFuneral", p.planoFuneral || "Não sei", ["Sim", "Não", "Não sei"]) +
       '</div>' +
-      '<div style="margin-top:8px;">' + fieldInput("Observação (opcional)", base + "obs", p.obs, "text", 'placeholder="Ex.: despesas divididas com irmãos"') + '</div>' +
+      '<div class="funeral-obs" style="margin-top:8px;">' +
+        fieldInput("Observação (opcional)", base + "obs", p.obs, "text", 'placeholder="Ex.: despesas divididas com irmãos"') + '</div>' +
     '</div>';
   };
   return '<section id="funeralTerceirosSection">' +
+    '<datalist id="funeralParentescoOpcoes">' +
+      ["Mãe", "Pai", "Avó", "Avô", "Sogra", "Sogro", "Filho", "Filha", "Irmão", "Irmã", "Cônjuge", "Tio", "Tia", "Outro"].map(v => '<option value="' + v + '">').join("") +
+    '</datalist>' +
     '<div class="group-title">Responsabilidade por Funeral de Terceiros</div>' +
     '<div style="font-size:13px;font-weight:600;margin-bottom:10px;">Existe alguém no seu círculo (pais, avós, sogros, filhos, irmãos, outros) que, se vier a falecer, você seria o responsável por pagar e providenciar o funeral?</div>' +
     '<div role="group" aria-label="Responsabilidade por funeral de terceiros" style="display:flex;gap:8px;">' +
@@ -2088,6 +2123,23 @@ function funeralIdade(p) {
 function funeralCusto(f) {
   return f.custoEstimado !== "" && f.custoEstimado != null ? '<div style="margin-top:4px;"><strong>Custo total estimado a cargo do cliente:</strong> ' + fmtBRL(f.custoEstimado, 2) + '</div>' : "";
 }
+function renderFuneralTerceirosTable(list, limit = 0) {
+  const max = n => limit > 0 ? n : 10000;
+  const th = 'text-align:left;padding:2px 6px 2px 0;vertical-align:top;';
+  const td = 'padding:3px 6px 3px 0;vertical-align:top;';
+  return '<table class="funeral-terceiros-table" style="width:100%;border-collapse:collapse;font-size:inherit;">' +
+    '<thead><tr style="color:#525B66;"><th style="' + th + 'width:27%;">Nome</th><th style="' + th + 'width:24%;">Parentesco</th><th style="' + th + 'width:14%;">Idade</th><th style="' + th + '">Plano/seguro funeral</th></tr></thead><tbody>' +
+    list.map((p, i) => {
+      const obs = funeralObs(p);
+      const border = i > 0 ? 'border-top:1px solid #E2DFDA;' : '';
+      return '<tr><td style="' + td + border + '">' + funeralShort(p.nome || "Não informado", max(55)) + '</td>' +
+        '<td style="' + td + border + '">' + funeralShort(p.parentesco || "—", max(35)) + '</td>' +
+        '<td style="' + td + border + '">' + (p.idade !== "" && p.idade != null ? esc(p.idade) + ' anos' : '—') + '</td>' +
+        '<td style="' + td + border + '">' + esc(p.planoFuneral || "Não sei") + '</td></tr>' +
+        (obs ? '<tr class="funeral-terceiros-obs"><td colspan="4" style="padding:0 0 3px;color:#525B66;"><strong>Observação:</strong> ' + funeralShort(obs, max(120)) + '</td></tr>' : '');
+    }).join("") +
+    '</tbody></table>';
+}
 function renderFuneralTerceirosSummary(d, limit = 0, report = false) {
   const f = getFuneralTerceiros(d);
   if (!f.resposta) return "";
@@ -2095,12 +2147,7 @@ function renderFuneralTerceirosSummary(d, limit = 0, report = false) {
     '<div style="font-weight:800;margin-bottom:3px;">Responsabilidade por Funeral de Terceiros: ' + esc(f.resposta) + '</div>';
   if (f.resposta === "Sim") {
     const list = limit > 0 ? f.pessoas.slice(0, limit) : f.pessoas;
-    body += '<table style="width:100%;border-collapse:collapse;font-size:inherit;">' +
-      '<thead><tr style="text-align:left;color:#525B66;"><th style="text-align:left;width:40%;">Pessoa / Parentesco</th><th style="text-align:left;width:28%;">Plano/seguro funeral</th><th style="text-align:left;">Observação</th></tr></thead><tbody>' +
-      list.map(p => '<tr><td style="padding:2px 6px 2px 0;vertical-align:top;">' + funeralShort(p.nomeParentesco || "Não informado", limit > 0 ? 55 : 10000) + funeralIdade(p) + '</td>' +
-        '<td style="padding:2px 6px 2px 0;vertical-align:top;">' + esc(p.planoFuneral || "Não sei") + '</td>' +
-        '<td style="padding:2px 0;vertical-align:top;">' + funeralShort(p.obs || "—", limit > 0 ? 70 : 10000) + '</td></tr>').join("") +
-      '</tbody></table>';
+    if (list.length) body += renderFuneralTerceirosTable(list, limit);
     if (!f.pessoas.length) body += '<div>Nenhuma pessoa cadastrada.</div>';
     if (list.length < f.pessoas.length) body += '<div>+ ' + (f.pessoas.length - list.length) + ' pessoa(s) registrada(s) na ficha do cliente.</div>';
     body += funeralCusto(f);
@@ -2118,7 +2165,13 @@ function renderFuneralTerceirosRail(d) {
   if (!f.resposta) return "";
   return '<span class="ref-row-sub" style="margin-top:6px;padding-top:6px;border-top:1px solid #EAE7E1;overflow-wrap:anywhere;">' +
     '<strong>Funeral de terceiros (1ª Reunião): ' + esc(f.resposta) + '</strong>' +
-    (f.resposta === "Sim" ? f.pessoas.map(p => '<br/>' + esc(p.nomeParentesco || "Não informado") + funeralIdade(p) + ' — plano/seguro: ' + esc(p.planoFuneral || "Não sei")).join("") + funeralCusto(f) : '') +
+    (f.resposta === "Sim" ? f.pessoas.map(p => '<span style="display:block;margin-top:5px;">' +
+      '<strong>Nome:</strong> ' + esc(p.nome || "Não informado") + '<br/>' +
+      '<strong>Parentesco:</strong> ' + esc(p.parentesco || "—") + '<br/>' +
+      (p.idade !== "" && p.idade != null ? '<strong>Idade:</strong> ' + esc(p.idade) + ' anos<br/>' : '') +
+      '<strong>Plano/seguro funeral:</strong> ' + esc(p.planoFuneral || "Não sei") +
+      (funeralObs(p) ? '<br/><strong>Observação:</strong> ' + esc(funeralObs(p)) : '') +
+      '</span>').join("") + funeralCusto(f) : '') +
   '</span>';
 }
 
@@ -2400,8 +2453,7 @@ function renderNewStudyReport(d, calc) {
   const fl05Terceiros = getFuneralTerceiros(d).resposta === "Sim"
     ? '<div class="r-card" style="padding:10px 14px;font-size:12px;line-height:1.5;overflow-wrap:anywhere;"><strong>Responsabilidade por Funeral de Terceiros</strong>' +
       '<div style="color:#525B66;font-size:11px;margin:2px 0 4px;">Informação levantada na 1ª Reunião. Não incluída nos custos estimados com funeral do titular acima.</div>' +
-      getFuneralTerceiros(d).pessoas.slice(0, 6).map(p => '<div><strong>' + funeralShort(p.nomeParentesco || "Não informado", 55) + '</strong>' + funeralIdade(p) +
-        ' — Plano/seguro funeral: ' + esc(p.planoFuneral || "Não sei") + (p.obs ? ' — ' + funeralShort(p.obs, 70) : '') + '</div>').join("") +
+      (getFuneralTerceiros(d).pessoas.length ? renderFuneralTerceirosTable(getFuneralTerceiros(d).pessoas.slice(0, 6), 6) : '') +
       (getFuneralTerceiros(d).pessoas.length > 6 ? '<div>+ ' + (getFuneralTerceiros(d).pessoas.length - 6) + ' pessoa(s) registrada(s) na ficha do cliente.</div>' : '') +
       funeralCusto(getFuneralTerceiros(d)) + '</div>'
     : '';
